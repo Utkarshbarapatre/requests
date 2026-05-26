@@ -815,6 +815,47 @@ class TestRequests:
             r = requests.get(url, auth=auth)
             assert '"auth"' in r.request.headers["Authorization"]
 
+    def test_DIGESTAUTH_non_latin_credentials_str(self):
+        """HTTPDigestAuth must not repr()-ify unicode str credentials.
+
+        Regression test for https://github.com/psf/requests/issues/6102
+        """
+        auth = HTTPDigestAuth("Ondřej", "heslíčko")
+        auth.init_per_thread_state()
+        auth._thread_local.chal = {
+            "realm": "testrealm",
+            "nonce": "dcd98b7102dd2f0e8b11d0f600bfb0c093",
+            "qop": "auth",
+        }
+        header = auth.build_digest_header("GET", "http://example.com/")
+        assert header is not None
+        # The username field must contain the real text, not the bytes repr
+        assert 'username="Ondřej"' in header
+        assert "b'" not in header
+
+    def test_DIGESTAUTH_non_latin_credentials_bytes(self):
+        """HTTPDigestAuth must correctly decode bytes credentials.
+
+        When bytes credentials such as ``'Ondřej'.encode('utf-8')`` are
+        passed, the Authorization header must contain the decoded string,
+        not the Python bytes repr like ``b'Ond\\xc5\\x99ej'``.
+
+        Regression test for https://github.com/psf/requests/issues/6102
+        """
+        auth = HTTPDigestAuth("Ondřej".encode("utf-8"), "heslíčko".encode("utf-8"))
+        auth.init_per_thread_state()
+        auth._thread_local.chal = {
+            "realm": "testrealm",
+            "nonce": "dcd98b7102dd2f0e8b11d0f600bfb0c093",
+            "qop": "auth",
+        }
+        header = auth.build_digest_header("GET", "http://example.com/")
+        assert header is not None
+        # Must decode bytes to real string, not render the bytes repr
+        assert 'username="Ondřej"' in header
+        assert "b'" not in header
+        assert "\\x" not in header
+
     def test_POSTBIN_GET_POST_FILES(self, httpbin):
         url = httpbin("post")
         requests.post(url).raise_for_status()

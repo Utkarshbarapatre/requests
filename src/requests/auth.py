@@ -210,6 +210,20 @@ class HTTPDigestAuth(AuthBase):
         def KD(s: str, d: str) -> str:
             return hash_utf8(f"{s}:{d}")
 
+        def _decode_if_bytes(value: str | bytes) -> str:
+            """Decode bytes credentials to str using UTF-8.
+
+            When bytes credentials are embedded directly in an f-string, Python
+            renders their repr (e.g. ``b'Ond\xc5\x99ej'``) rather than the
+            actual string value.  Decoding them here ensures the Digest header
+            contains the real credential text.
+
+            See: https://github.com/psf/requests/issues/6102
+            """
+            if isinstance(value, bytes):
+                return value.decode("utf-8")
+            return value
+
         # XXX not implemented yet
         entdig = None
         p_parsed = urlparse(url)
@@ -218,7 +232,9 @@ class HTTPDigestAuth(AuthBase):
         if p_parsed.query:
             path += f"?{p_parsed.query}"
 
-        A1 = f"{self.username}:{realm}:{self.password}"
+        _username = _decode_if_bytes(self.username)
+        _password = _decode_if_bytes(self.password)
+        A1 = f"{_username}:{realm}:{_password}"
         A2 = f"{method}:{path}"
 
         HA1 = hash_utf8(A1)
@@ -251,7 +267,7 @@ class HTTPDigestAuth(AuthBase):
 
         # XXX should the partial digests be encoded too?
         base = (
-            f'username="{self.username}", realm="{realm}", nonce="{nonce}", '
+            f'username="{_username}", realm="{realm}", nonce="{nonce}", '
             f'uri="{path}", response="{respdig}"'
         )
         if opaque:
